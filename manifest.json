@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "ajukas.lights",
+  "name": "Iluminação",
+  "version": "1.0.0",
+  "author": "ajukas",
+  "license": "MIT",
+  "description": "Controla num lugar só a luz do teclado e da lightbar do Avell e do mouse Logitech",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Iluminação",
+    "description": "Cor, brilho e efeito do teclado, lightbar e mouse",
+    "category": "Devices",
+    "aliases": ["luz", "luzes", "iluminação", "rgb", "led", "teclado", "keyboard", "lightbar", "mouse", "avell"],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "reapplySec": 30
+    },
+    "schema": [
+      { "key": "reapplySec", "type": "integer", "min": 10, "max": 3600, "label": "Procurar dispositivos reconectados a cada (segundos)" }
+    ]
+  }
+}

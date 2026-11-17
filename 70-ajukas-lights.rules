@@ -1,0 +1,4 @@
+# Libera para o usuário logado os controladores de luz ITE do Avell (teclado RGB
+# 4 zonas e lightbar), usados pelo plugin ajukas.lights.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="ce00", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="7000", TAG+="uaccess"
