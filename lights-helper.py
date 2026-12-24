@@ -9,6 +9,8 @@ parse tool output itself.
   lights-helper.py set-all <json>                 same, for every device that is present
   lights-helper.py apply                          re-apply the saved state (boot, resume, replug)
   lights-helper.py aula-daemon                    keep the Aula F75 on the saved state (see below)
+  lights-helper.py force-off                      turn every light off without touching the saved state
+  lights-helper.py release                        undo force-off and put the saved state back
 
 <device> is keyboard, lightbar, mouse or aula. <json> may hold any of:
   {"on": true, "color": "#rrggbb", "brightness": 0-100, "effect": "static", "speed": 1-10,
@@ -41,6 +43,9 @@ import time
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "ajukas-lights")
 CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "ajukas-lights")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "lights.json")
+# While this file exists (the widget makes it after a long screen lock) every
+# light is driven off, whatever the saved state says.
+FORCED_OFF_FILE = os.path.join(STATE_DIR, "forced-off")
 
 DEFAULTS = {
     "keyboard": {"on": True, "color": "#ffffff", "brightness": 60, "effect": "static", "speed": 5, "theme": False},
@@ -111,6 +116,14 @@ class Lock:
 def load_config():
     saved = load_json(CONFIG_FILE, {})
     return {dev: {**DEFAULTS[dev], **saved.get(dev, {})} for dev in DEFAULTS}
+
+
+def forced_off():
+    return os.path.exists(FORCED_OFF_FILE)
+
+
+def effective(cfg):
+    return {**cfg, "on": False} if forced_off() else cfg
 
 
 def rgb(color):
@@ -457,6 +470,7 @@ def aula_daemon():
             time.sleep(2)
     fd = None
     mtime = None
+    off = None
     cfg = None
     sent, sent_at = None, 0.0
     while os.getppid() == parent:
@@ -464,8 +478,9 @@ def aula_daemon():
             current = os.stat(CONFIG_FILE).st_mtime
         except OSError:
             current = 0
-        if current != mtime or cfg is None:
-            mtime, cfg = current, load_config()["aula"]
+        if current != mtime or forced_off() != off or cfg is None:
+            mtime, off = current, forced_off()
+            cfg = effective(load_config()["aula"])
             sent = None
         if fd is None:
             node = aula_node()
@@ -516,6 +531,7 @@ def status():
         },
         "config": load_config(),
         "effects": EFFECTS,
+        "forcedOff": forced_off(),
     }
 
 
@@ -551,7 +567,7 @@ def set_devices(names, changes_json):
                 cfg["effect"] = "static"
             config[name] = cfg
             if present[name]["present"]:
-                error = APPLY[name](cfg)
+                error = APPLY[name](effective(cfg))
                 if error:
                     errors[name] = error
         save_json(CONFIG_FILE, config)
@@ -566,7 +582,7 @@ def apply_saved():
         for name, fn in APPLY.items():
             # An offline mouse gets its state back when it reconnects.
             if present[name]["present"] and present[name].get("online", True):
-                error = fn(config[name])
+                error = fn(effective(config[name]))
                 if error:
                     errors[name] = error
     return {"ok": not errors, "errors": errors}
@@ -585,6 +601,13 @@ def main(argv):
         present = status()["devices"]
         result = set_devices([n for n in DEFAULTS if present[n]["present"]], args[0])
     elif cmd == "apply":
+        result = apply_saved()
+    elif cmd in ("force-off", "release"):
+        if cmd == "force-off":
+            os.makedirs(STATE_DIR, exist_ok=True)
+            open(FORCED_OFF_FILE, "w").close()
+        elif forced_off():
+            os.remove(FORCED_OFF_FILE)
         result = apply_saved()
     elif cmd == "aula-daemon":
         return aula_daemon()

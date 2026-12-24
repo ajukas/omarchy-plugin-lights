@@ -11,6 +11,9 @@ lightbar do Avell Storm Go, do mouse Logitech e do teclado Aula F75.
   luzes do Avell), **Mouse** e **Teclado** (Aula F75). Dentro de Notebook dá para escolher Todas, Teclado
   ou Lightbar. A aba só aparece se o grupo tiver algum dispositivo conectado.
 
+Com a tela bloqueada por mais de 15 minutos (opção `lockOffMin` do widget, 0 desliga)
+todas as luzes apagam, sem mexer no estado salvo; ao desbloquear voltam como estavam.
+
 O estado fica salvo em `~/.config/ajukas-lights/lights.json` e é reaplicado ao abrir
 o shell, ao voltar da suspensão e quando um dispositivo é reconectado.
 

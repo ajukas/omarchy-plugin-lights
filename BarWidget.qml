@@ -13,6 +13,10 @@ BarWidget {
   moduleName: "ajukas.lights"
 
   readonly property int reapplySec: Math.max(10, Number(setting("reapplySec", 30)))
+  // Minutes the screen stays locked before every light goes off (0: never).
+  readonly property int lockOffMin: Math.max(0, Number(setting("lockOffMin", 15)))
+  readonly property bool sessionLocked: !!(bar && bar.sessionLocked)
+  property bool forcedOff: false
   readonly property string helper: String(Qt.resolvedUrl("lights-helper.py")).replace(/^file:\/\//, "")
 
   readonly property var deviceOrder: ["keyboard", "lightbar", "mouse", "aula"]
@@ -173,6 +177,7 @@ BarWidget {
     devices = data.devices || {}
     config = data.config || {}
     effects = data.effects || {}
+    forcedOff = !!data.forcedOff
     if (commandQueue.length === 0 && !cmdProc.running && Object.keys(pending).length === 0)
       overrides = ({})
     // Put the saved lights back on startup and when a device comes back:
@@ -183,7 +188,9 @@ BarWidget {
       return up(devices, d) && (!up(before, d) || link(devices, d) !== link(before, d))
     })
     loaded = true
-    if (appeared) reapply()
+    // Left off by a lock the shell did not see end (restart, crash): undo it.
+    if (forcedOff && !sessionLocked) runCommand(["release"])
+    else if (appeared) reapply()
     followTheme()
   }
 
@@ -264,6 +271,28 @@ BarWidget {
       var now = Date.now()
       if (now - last > interval * 4) root.reapply()
       last = now
+    }
+  }
+
+  // A long screen lock turns every light off without touching the saved
+  // state; unlocking puts it back. The helper keeps a flag file, so resume,
+  // replug and the Aula daemon keep them off meanwhile.
+  onSessionLockedChanged: {
+    if (sessionLocked) return
+    lockOffTimer.stop()
+    if (forcedOff) {
+      forcedOff = false
+      runCommand(["release"])
+    }
+  }
+
+  Timer {
+    id: lockOffTimer
+    interval: root.lockOffMin * 60000
+    running: root.sessionLocked && root.lockOffMin > 0 && !root.forcedOff
+    onTriggered: {
+      root.forcedOff = true
+      root.runCommand(["force-off"])
     }
   }
 

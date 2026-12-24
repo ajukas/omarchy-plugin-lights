@@ -20,10 +20,12 @@
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {
-      "reapplySec": 30
+      "reapplySec": 30,
+      "lockOffMin": 15
     },
     "schema": [
-      { "key": "reapplySec", "type": "integer", "min": 10, "max": 3600, "label": "Procurar dispositivos reconectados a cada (segundos)" }
+      { "key": "reapplySec", "type": "integer", "min": 10, "max": 3600, "label": "Procurar dispositivos reconectados a cada (segundos)" },
+      { "key": "lockOffMin", "type": "integer", "min": 0, "max": 240, "label": "Desligar tudo após a tela bloqueada por (minutos, 0 = nunca)" }
     ]
   }
 }
