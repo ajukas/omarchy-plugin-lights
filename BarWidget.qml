@@ -4,8 +4,8 @@ import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
-// Bar icon for the lights of the Avell keyboard and lightbar and the Logitech
-// mouse. Clicking opens a card with color, brightness and effect; "Tudo junto"
+// Bar icon for the lights of the Avell keyboard and lightbar, the Logitech
+// mouse and the Aula F75 keyboard. Clicking opens a card with color, brightness and effect; "Tudo junto"
 // sends the same change to every device. lights-helper.py does the device I/O,
 // remembers the state and puts it back after a reboot, resume or replug.
 BarWidget {
@@ -15,15 +15,16 @@ BarWidget {
   readonly property int reapplySec: Math.max(10, Number(setting("reapplySec", 30)))
   readonly property string helper: String(Qt.resolvedUrl("lights-helper.py")).replace(/^file:\/\//, "")
 
-  readonly property var deviceOrder: ["keyboard", "lightbar", "mouse"]
-  readonly property var deviceLabels: ({ keyboard: "Teclado", lightbar: "Lightbar", mouse: "Mouse" })
-  readonly property var deviceIcons: ({ keyboard: "󰌌", lightbar: "󰛨", mouse: "󰍽" })
+  readonly property var deviceOrder: ["keyboard", "lightbar", "mouse", "aula"]
+  readonly property var deviceLabels: ({ keyboard: "Teclado", lightbar: "Lightbar", mouse: "Mouse", aula: "Aula F75" })
+  readonly property var deviceIcons: ({ keyboard: "󰌌", lightbar: "󰛨", mouse: "󰍽", aula: "󰌌" })
 
   // Card tabs: "Tudo" drives every light, "Notebook" the Avell's own lights
-  // (keyboard, lightbar and whatever gets added there), "Mouse" the mouse.
-  readonly property var groupDevices: ({ all: deviceOrder, notebook: ["keyboard", "lightbar"], mouse: ["mouse"] })
-  readonly property var groupLabels: ({ all: "Tudo", notebook: "Notebook", mouse: "Mouse" })
-  readonly property var groupIcons: ({ all: "󰌵", notebook: "󰌢", mouse: "󰍽" })
+  // (keyboard, lightbar and whatever gets added there), "Mouse" the mouse and
+  // "Teclado" the external keyboard.
+  readonly property var groupDevices: ({ all: deviceOrder, notebook: ["keyboard", "lightbar"], mouse: ["mouse"], external: ["aula"] })
+  readonly property var groupLabels: ({ all: "Tudo", notebook: "Notebook", mouse: "Mouse", external: "Teclado" })
+  readonly property var groupIcons: ({ all: "󰌵", notebook: "󰌢", mouse: "󰍽", external: "󰌌" })
 
   property var devices: ({})
   property var config: ({})
@@ -47,7 +48,7 @@ BarWidget {
 
   // "Tudo" only makes sense next to at least two groups that are connected.
   readonly property var tabs: {
-    var g = ["notebook", "mouse"].filter(function(x) { return presentIn(x).length > 0 })
+    var g = ["notebook", "mouse", "external"].filter(function(x) { return presentIn(x).length > 0 })
     return g.length > 1 ? ["all"].concat(g) : g
   }
   readonly property string activeTab: tabs.indexOf(tab) >= 0 ? tab : (tabs[0] || "all")
@@ -184,6 +185,21 @@ BarWidget {
     loaded = true
     if (appeared) reapply()
     followTheme()
+  }
+
+  // The Aula F75 drops back to its own effect a few seconds after the last
+  // frame, so the helper keeps streaming the saved state while the shell runs.
+  Process {
+    id: aulaDaemon
+    running: true
+    command: ["python3", root.helper, "aula-daemon"]
+    onExited: aulaRestart.start()
+  }
+
+  Timer {
+    id: aulaRestart
+    interval: 5000
+    onTriggered: aulaDaemon.running = true
   }
 
   Process {

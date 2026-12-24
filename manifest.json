@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "ajukas",
   "license": "MIT",
-  "description": "Controla num lugar só a luz do teclado e da lightbar do Avell e do mouse Logitech",
+  "description": "Controla num lugar só a luz do teclado e da lightbar do Avell, do mouse Logitech e do teclado Aula F75",
   "kinds": [
     "bar-widget"
   ],
@@ -14,9 +14,9 @@
   },
   "barWidget": {
     "displayName": "Iluminação",
-    "description": "Cor, brilho e efeito do teclado, lightbar e mouse",
+    "description": "Cor, brilho e efeito do teclado, lightbar, mouse e teclado Aula",
     "category": "Devices",
-    "aliases": ["luz", "luzes", "iluminação", "rgb", "led", "teclado", "keyboard", "lightbar", "mouse", "avell"],
+    "aliases": ["luz", "luzes", "iluminação", "rgb", "led", "teclado", "keyboard", "lightbar", "mouse", "avell", "aula", "f75"],
     "allowMultiple": false,
     "defaultSection": "right",
     "defaults": {

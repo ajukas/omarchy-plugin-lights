@@ -73,8 +73,20 @@ Item {
         text: root.widget.loaded ? "Nenhum dispositivo de luz encontrado." : "Procurando dispositivos…"
       }
 
-      // Tudo · Notebook · Mouse
+      // Tudo · Notebook · Mouse · Teclado. With labels they overflow the card
+      // once every group is connected; then only the icons are shown (the
+      // hidden copy measures the labeled width).
       ButtonGroup {
+        id: tabsMeasure
+        visible: false
+        fontSize: Style.font.bodySmall
+        options: root.widget.tabs.map(function(g) {
+          return { value: g, label: root.widget.groupLabels[g], icon: root.widget.groupIcons[g] }
+        })
+      }
+
+      ButtonGroup {
+        readonly property bool compact: tabsMeasure.implicitWidth > col.width
         visible: root.widget.tabs.length > 1
         anchors.horizontalCenter: parent.horizontalCenter
         foreground: root.fg
@@ -82,7 +94,8 @@ Item {
         focusable: false
         value: root.widget.activeTab
         options: root.widget.tabs.map(function(g) {
-          return { value: g, label: root.widget.groupLabels[g], icon: root.widget.groupIcons[g] }
+          var label = root.widget.groupLabels[g]
+          return { value: g, label: compact ? "" : label, icon: root.widget.groupIcons[g], tooltip: compact ? label : "" }
         })
         onChanged: function(v) { root.widget.tab = v }
       }
@@ -256,11 +269,6 @@ Item {
         }
       }
 
-      PanelSeparator { width: parent.width; foreground: root.fg }
-
-      Hint {
-        text: "Keychron K3: este modelo não aceita controle de luz pelo computador; use a tecla de luz e as combinações com Fn do próprio teclado."
-      }
     }
   }
 }

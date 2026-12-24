@@ -8,8 +8,9 @@ parse tool output itself.
   lights-helper.py set <device>[,<device>…] <json>  merge <json> into the devices and apply it
   lights-helper.py set-all <json>                 same, for every device that is present
   lights-helper.py apply                          re-apply the saved state (boot, resume, replug)
+  lights-helper.py aula-daemon                    keep the Aula F75 on the saved state (see below)
 
-<device> is keyboard, lightbar or mouse. <json> may hold any of:
+<device> is keyboard, lightbar, mouse or aula. <json> may hold any of:
   {"on": true, "color": "#rrggbb", "brightness": 0-100, "effect": "static", "speed": 1-10,
    "theme": false}
 "theme" only marks that the widget keeps "color" on the Omarchy theme's accent.
@@ -18,9 +19,16 @@ The Avell's ITE 8291 (048d:ce00, rev 0.02: four RGB zones) and ITE 8233
 lightbar (048d:7000; rev 0.03 drives a front and a rear bar) are written
 through hidraw feature reports; the protocol comes from tuxedo-drivers (src/ite_8291, src/ite_8291_lb). The mouse goes
 through solaar's HID++ RGB effects.
+
+The Aula F75 (2.4G receiver 3554:fa09) only takes per-key colors in a direct
+mode that it leaves about 1-4 s after the last frame, going back to its own
+effect. So `set` only saves its state and `aula-daemon`, which the bar widget
+keeps running, streams frames (and draws the effects) from that state.
 """
 
+import colorsys
 import fcntl
+import math
 import glob
 import json
 import os
@@ -38,12 +46,14 @@ DEFAULTS = {
     "keyboard": {"on": True, "color": "#ffffff", "brightness": 60, "effect": "static", "speed": 5, "theme": False},
     "lightbar": {"on": True, "color": "#ffffff", "brightness": 60, "effect": "static", "speed": 5, "theme": False},
     "mouse": {"on": True, "color": "#ffffff", "brightness": 100, "effect": "static", "speed": 5, "theme": False},
+    "aula": {"on": True, "color": "#ffffff", "brightness": 60, "effect": "static", "speed": 5, "theme": True},
 }
 
 EFFECTS = {
     "keyboard": ["static", "breathe", "wave", "rainbow"],
     "lightbar": ["static", "breathe", "wave"],
     "mouse": ["static", "breathe", "cycle"],
+    "aula": ["static", "breathe", "cycle"],
 }
 
 RAINBOW = ["#ff0000", "#ff8000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff"]
@@ -361,12 +371,138 @@ def mouse_apply(cfg):
     return solaar_write(solaar_device(name), effect)
 
 
+# ---------------------------------------------------------------- Aula F75 (2.4G)
+
+AULA_IDS = (0x3554, 0xFA09)
+# LED indexes of the per-key frame. The F75 uses 0-89 (OpenRGB's F75 keymap);
+# sending the gaps too keeps one color group, 7 reports per frame.
+AULA_KEYS = list(range(90))
+AULA_KEEPALIVE = 0.5  # seconds between frames of an unchanging color
+AULA_FPS = 15         # frames per second of the animated effects
+AULA_GAP = 0.005      # seconds between the reports of one frame
+
+
+def aula_node():
+    """The receiver's vendor interface (usage page 0xff02), not the keyboard one."""
+    for node in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        uevent = read(os.path.join(node, "device", "uevent"))
+        m = re.search(r"HID_ID=\w+:0*([0-9A-Fa-f]+):0*([0-9A-Fa-f]+)", uevent)
+        if not m or (int(m.group(1), 16), int(m.group(2), 16)) != AULA_IDS:
+            continue
+        try:
+            with open(os.path.join(node, "device", "report_descriptor"), "rb") as f:
+                if f.read(3) == b"\x06\x02\xff":
+                    return "/dev/" + os.path.basename(node)
+        except OSError:
+            pass
+    return None
+
+
+def aula_packets(r, g, b):
+    """One frame painting every key r,g,b: 20-byte reports 0x13 0x88, sum checksum."""
+    payload = [r, g, b, len(AULA_KEYS)] + AULA_KEYS
+    chunks = [payload[i:i + 14] for i in range(0, len(payload), 14)]
+    packets = []
+    for i, chunk in enumerate(chunks):
+        p = [0x13, 0x88, len(chunks), i, 0x10 + len(chunk)] + chunk + [0] * (14 - len(chunk))
+        p.append(sum(p) & 0xFF)
+        packets.append(bytes(p))
+    return packets
+
+
+def aula_color(cfg, now):
+    level = clamp(cfg["brightness"], 0, 100) / 100
+    if not cfg["on"] or level <= 0:
+        return 0, 0, 0
+    period = 1.0 + (10 - clamp(cfg["speed"], 1, 10)) * 0.9
+    if cfg["effect"] == "cycle":
+        r, g, b = (round(c * 255) for c in colorsys.hsv_to_rgb((now / (period * 4)) % 1, 1, 1))
+    else:
+        r, g, b = rgb(cfg["color"])
+        if cfg["effect"] == "breathe":
+            level *= (1 - math.cos(2 * math.pi * now / period)) / 2
+    return tuple(round(c * level) for c in (r, g, b))
+
+
+def aula_status():
+    node = aula_node()
+    return {"present": node is not None, "writable": node is not None and os.access(node, os.W_OK)}
+
+
+def aula_apply(cfg):
+    # The daemon picks the new state up from the config file.
+    st = aula_status()
+    if not st["present"]:
+        return "não encontrado"
+    if not st["writable"]:
+        return "sem permissão (instale a regra udev, veja o README)"
+    return ""
+
+
+def aula_daemon():
+    """Stream the saved state to the Aula until the parent (the shell) goes away.
+
+    One bar widget runs per monitor and each starts a daemon; a lock keeps
+    only one of them streaming, the others wait to take over."""
+    parent = os.getppid()
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lock = open(os.path.join(STATE_DIR, "aula.lock"), "w")
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except OSError:
+            if os.getppid() != parent:
+                return 0
+            time.sleep(2)
+    fd = None
+    mtime = None
+    cfg = None
+    sent, sent_at = None, 0.0
+    while os.getppid() == parent:
+        try:
+            current = os.stat(CONFIG_FILE).st_mtime
+        except OSError:
+            current = 0
+        if current != mtime or cfg is None:
+            mtime, cfg = current, load_config()["aula"]
+            sent = None
+        if fd is None:
+            node = aula_node()
+            try:
+                fd = os.open(node, os.O_WRONLY) if node else None
+            except OSError:
+                fd = None
+            if fd is None:
+                time.sleep(2)
+                continue
+            sent = None
+        now = time.time()
+        color = aula_color(cfg, now)
+        if color != sent or now - sent_at >= AULA_KEEPALIVE:
+            try:
+                for packet in aula_packets(*color):
+                    os.write(fd, packet)
+                    time.sleep(AULA_GAP)
+            except OSError:
+                # Receiver unplugged or suspended: find it again.
+                os.close(fd)
+                fd = None
+                continue
+            sent, sent_at = color, now
+        animated = cfg["on"] and cfg["brightness"] > 0 and cfg["effect"] != "static"
+        # Count the time spent sending, so the effects keep their frame rate.
+        time.sleep(max(0.0, (1 / AULA_FPS if animated else 0.1) - (time.time() - now)))
+    return 0
+
+
 # ---------------------------------------------------------------- commands
 
 APPLY = {
     "keyboard": lambda cfg: ite_apply("keyboard", cfg),
     "lightbar": lambda cfg: ite_apply("lightbar", cfg),
     "mouse": mouse_apply,
+    "aula": aula_apply,
 }
 
 
@@ -376,6 +512,7 @@ def status():
             "keyboard": ite_status("keyboard"),
             "lightbar": ite_status("lightbar"),
             "mouse": mouse_status(),
+            "aula": aula_status(),
         },
         "config": load_config(),
         "effects": EFFECTS,
@@ -449,6 +586,8 @@ def main(argv):
         result = set_devices([n for n in DEFAULTS if present[n]["present"]], args[0])
     elif cmd == "apply":
         result = apply_saved()
+    elif cmd == "aula-daemon":
+        return aula_daemon()
     else:
         print(__doc__, file=sys.stderr)
         return 2

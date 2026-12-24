@@ -1,4 +1,7 @@
 # Libera para o usuário logado os controladores de luz ITE do Avell (teclado RGB
-# 4 zonas e lightbar), usados pelo plugin ajukas.lights.
+# 4 zonas e lightbar) e o teclado Aula F75, usados pelos plugins ajukas.lights e ajukas.logitech.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="ce00", TAG+="uaccess"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="7000", TAG+="uaccess"
+# Teclado Aula F75: receptor 2.4G Compx (3554:fa09) e cabo USB (258a:010c).
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa09", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"
